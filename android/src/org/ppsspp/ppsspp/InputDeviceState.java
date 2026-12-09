@@ -41,7 +41,7 @@ public class InputDeviceState {
 	}
 
 	public String getDebugString() {
-		StringBuilder str = new StringBuilder(mDevice.getName() + " sources: " + String.format("%08x", sources) + "\n  classes: ");
+		StringBuilder str = new StringBuilder((mDevice != null ? mDevice.getName() : "VirtualGamepad") + " sources: " + String.format("%08x", sources) + "\n  classes: ");
 
 		String[] classes = { "BUTTON ", "POINTER ", "TRACKBALL ", "POSITION ", "JOYSTICK " };
 		for (int i = 0; i < 5; i++) {
@@ -58,7 +58,7 @@ public class InputDeviceState {
 
 		if ((sources & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD) {
 			str.append("KEYBOARD");
-			if (mDevice.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
+			if (mDevice != null && mDevice.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
 				str.append("(alpha) ");
 			} else {
 				str.append(" ");
@@ -107,6 +107,31 @@ public class InputDeviceState {
 		return (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
 				(source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
 				(source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+	}
+
+	public InputDeviceState(int fallbackSources) {
+		this.sources = (fallbackSources != 0) ? fallbackSources : InputDevice.SOURCE_JOYSTICK;
+		this.deviceId = NativeApp.DEVICE_ID_PAD_0;
+		this.mDevice = null;
+
+		int[] standardAxes = {
+			MotionEvent.AXIS_X,
+			MotionEvent.AXIS_Y,
+			MotionEvent.AXIS_Z,
+			MotionEvent.AXIS_RZ,
+			MotionEvent.AXIS_HAT_X,
+			MotionEvent.AXIS_HAT_Y,
+			MotionEvent.AXIS_LTRIGGER,
+			MotionEvent.AXIS_RTRIGGER,
+			MotionEvent.AXIS_BRAKE,
+			MotionEvent.AXIS_GAS
+		};
+		this.mAxes = standardAxes;
+		this.mAxisPrevValue = new float[standardAxes.length];
+		this.mAxisIds = new int[standardAxes.length];
+		this.mValues = new float[standardAxes.length];
+
+		Log.i(TAG, "Registering virtual input device with " + standardAxes.length + " standard axes");
 	}
 
 	public InputDeviceState(InputDevice device, boolean fromConnectedNotification) {
@@ -203,6 +228,9 @@ public class InputDeviceState {
 		for (int i = 0; i < mAxes.length; i++) {
 			int axisId = mAxes[i];
 			float value = event.getAxisValue(axisId);
+			if (mDevice == null && Math.abs(value) < 0.05f) {
+				value = 0.0f;
+			}
 			if (value != mAxisPrevValue[i]) {
 				mAxisIds[count] = axisId;
 				mValues[count] = value;
@@ -218,7 +246,8 @@ public class InputDeviceState {
 	}
 
 	private boolean isEventSentByNintendoSwitchLeftJoyCon(KeyEvent event) {
-		return event.getDevice().getName().contains("Nintendo Switch Left Joy-Con");
+		InputDevice dev = event.getDevice();
+		return dev != null && dev.getName().contains("Nintendo Switch Left Joy-Con");
 	}
 
 	private int remapNintendoSwitchLeftJoyConKeyCodeFromScanCode(int scanCode) {

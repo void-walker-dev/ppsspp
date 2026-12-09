@@ -126,6 +126,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 	private PowerSaveModeReceiver mPowerSaveModeReceiver = null;
 	private SizeManager sizeManager = null;
+	private InputDeviceState virtualGamepadState = null;
+	private android.view.SurfaceView activeSurfaceView = null;
 	private static LocationHelper mLocationHelper;
 	private static InfraredHelper mInfraredHelper;
 	private static CameraHelper mCameraHelper;
@@ -670,6 +672,19 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	// Tells the render loop thread to exit, so we can restart it.
 	public native void requestExitVulkanRenderLoop();
 
+	private void attachSurfaceWithDynamicInsets(android.view.SurfaceView view) {
+		activeSurfaceView = view;
+		android.widget.FrameLayout rootContainer = new android.widget.FrameLayout(this);
+		rootContainer.setBackgroundColor(android.graphics.Color.BLACK);
+		android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+			android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+			android.view.ViewGroup.LayoutParams.MATCH_PARENT
+		);
+		rootContainer.addView(view, lp);
+		setInsetsListener(rootContainer);
+		setContentView(rootContainer);
+	}
+
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
@@ -746,7 +761,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			mGLSurfaceView.setEGLContextClientVersion(isVRDevice() ? 3 : 2);
 
 			sizeManager.setSurfaceView(mGLSurfaceView);
-			setInsetsListener(mGLSurfaceView);
 
 			// Setup the GLSurface and ask android for the correct
 			// Number of bits for r, g, b, a, depth and stencil components
@@ -772,14 +786,13 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			// }
 
 			mGLSurfaceView.setRenderer(nativeRenderer);
-			setContentView(mGLSurfaceView);
+			attachSurfaceWithDynamicInsets(mGLSurfaceView);
 		} else {
 			updateSystemUiVisibility();
 
 			mSurfaceView = new NativeSurfaceView(this);
 			sizeManager.setSurfaceView(mSurfaceView);
-			setInsetsListener(mSurfaceView);
-			setContentView(mSurfaceView);
+			attachSurfaceWithDynamicInsets(mSurfaceView);
 
 			// render loop thread will be started once we get a surface.
 		}
@@ -844,7 +857,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 					// Find and remove the device.
 					for (int i = 0; i < inputPlayers.size(); i++) {
 						InputDeviceState state = inputPlayers.get(i);
-						if (state.getDevice().getId() == deviceId) {
+						if (state.getDevice() != null && state.getDevice().getId() == deviceId) {
 							Log.i(TAG, "Input device removed: " + state.getDevice().getName());
 
 							// Notify Native layer that this specific device is gone
@@ -906,10 +919,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 	}
 
-	private void setInsetsListener(SurfaceView surfaceView) {
-		ViewCompat.setOnApplyWindowInsetsListener(surfaceView, (v, insets) -> {
-			updateInsets(insets);  // replace your updateInsets() to support WindowInsetsCompat
-			return insets;               // or WindowInsetsCompat.CONSUMED if you want to stop propagation
+	private void setInsetsListener(android.view.View rootView) {
+		ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
+			updateInsets(insets);
+			return insets;
 		});
 	}
 
@@ -920,11 +933,19 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		DisplayCutoutCompat cutout = insetCompat.getDisplayCutout();
 		boolean hasCameraCutout = cutout != null && !cutout.getBoundingRects().isEmpty();
 		Insets insets = insetCompat.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-		int left = insets.left;
-		int right = insets.right;
-		int top = insets.top;
-		int bottom = insets.bottom;
-		NativeApp.sendMessageFromJava("safe_insets", left + ":" + right + ":" + top + ":" + bottom + ":" + (hasCameraCutout ? 1 : 0));
+		Insets stableInsets = insetCompat.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars());
+
+		int dynamicLeft = Math.max(insets.left, stableInsets.left);
+
+		if (activeSurfaceView != null && activeSurfaceView.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {
+			android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) activeSurfaceView.getLayoutParams();
+			if (lp.leftMargin != dynamicLeft) {
+				lp.leftMargin = dynamicLeft;
+				activeSurfaceView.setLayoutParams(lp);
+			}
+		}
+
+		NativeApp.sendMessageFromJava("safe_insets", 0 + ":" + insets.right + ":" + insets.top + ":" + insets.bottom + ":" + (hasCameraCutout ? 1 : 0));
 	}
 
 	public void notifySurface(Surface surface) {
@@ -1164,6 +1185,14 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	private InputDeviceState getInputDeviceState(InputEvent event) {
 		InputDevice device = event.getDevice();
 		if (device == null) {
+			if (InputDeviceState.inputSourceIsJoystick(event.getSource()) || event.getDeviceId() >= 0) {
+				if (virtualGamepadState == null) {
+					virtualGamepadState = new InputDeviceState(event.getSource());
+					inputPlayers.add(virtualGamepadState);
+					Log.i(TAG, "Registered virtual gamepad for deviceId=" + event.getDeviceId());
+				}
+				return virtualGamepadState;
+			}
 			return null;
 		}
 
