@@ -54,12 +54,7 @@ jobs:
       #  uses: nttld/setup-ndk@v1
       #  with:
       #    ndk-version: r21e
-
-      - name: Test androidGitVersion
-        run: |
-          echo "count=${{steps.valid-tags.outputs.count}}"
-          gradle --quiet androidGitVersion
-      
+     
       - name: Assemble APK
         run: ./gradlew assemble${{ github.event.inputs.buildVariant }} --stacktrace
       
@@ -72,6 +67,14 @@ jobs:
           mkdir ppsspp
           if [ -e android/build/*/apk/*/*/*.apk ]; then
             cp android/build/*/apk/*/*/*.apk ppsspp/
+          fi
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ] && ls ppsspp/*-unsigned.apk 1>/dev/null 2>&1; then
+            keytool -genkeypair -v -keystore /tmp/dev.jks -alias dev -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=ICAS3,O=Dev,C=CN"
+            for f in ppsspp/*-unsigned.apk; do
+              "$APKSIGNER" sign --ks /tmp/dev.jks --ks-pass pass:android --key-pass pass:android --out "${f%-unsigned.apk}-signed.apk" "$f"
+              rm -f "$f"
+            done
           fi
 
       - name: Upload artifact
