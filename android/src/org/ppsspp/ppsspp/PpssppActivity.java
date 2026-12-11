@@ -1127,7 +1127,38 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		} else if (mGLSurfaceView != null) {
 			mGLSurfaceView.onResume();
 		}
+		activateIcas3Joystick();
 		Log.i(TAG, "onResume end");
+	}
+
+	private void activateIcas3Joystick() {
+		try {
+			Class<?> smClass = Class.forName("android.os.ServiceManager");
+			java.lang.reflect.Method getService = smClass.getMethod("getService", String.class);
+			android.os.IBinder binder = (android.os.IBinder) getService.invoke(null, "joystick_service");
+			if (binder == null) {
+				Log.w(TAG, "activateIcas3Joystick: joystick_service binder is null");
+				return;
+			}
+			String descriptor = binder.getInterfaceDescriptor();
+			if (descriptor == null || descriptor.isEmpty()) {
+				descriptor = "com.cns.android.joystick.IJoystickService";
+			}
+			android.os.Parcel data = android.os.Parcel.obtain();
+			android.os.Parcel reply = android.os.Parcel.obtain();
+			try {
+				data.writeInterfaceToken(descriptor);
+				data.writeString("jsEventStart");
+				boolean ok = binder.transact(1, data, reply, 0);
+				reply.readException();
+				Log.i(TAG, "activateIcas3Joystick: jsEventStart sent, ok=" + ok + ", desc=" + descriptor);
+			} finally {
+				data.recycle();
+				reply.recycle();
+			}
+		} catch (Throwable t) {
+			Log.e(TAG, "activateIcas3Joystick failed", t);
+		}
 	}
 
 	// Sensor management

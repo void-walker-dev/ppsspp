@@ -154,17 +154,30 @@ public class InputDeviceState {
 		mDevice = device;
 		final int numAxes = device.getMotionRanges().size();
 
-		mAxes = new int[numAxes];
-		mAxisPrevValue = new float[numAxes];
-		mAxisIds = new int[numAxes];
-		mValues = new float[numAxes];
-
-		int i = 0;
-		for (MotionRange range : device.getMotionRanges()) {
-			mAxes[i++] = range.getAxis();
+		if (numAxes == 0 && deviceId == NativeApp.DEVICE_ID_PAD_0) {
+			int[] standardAxes = {
+				MotionEvent.AXIS_X, MotionEvent.AXIS_Y,
+				MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ,
+				MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,
+				MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER,
+				MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_GAS
+			};
+			mAxes = standardAxes;
+			mAxisPrevValue = new float[standardAxes.length];
+			mAxisIds = new int[standardAxes.length];
+			mValues = new float[standardAxes.length];
+			Log.i(TAG, "Input device has 0 axes, falling back to " + standardAxes.length + " standard axes: " + device.getName());
+		} else {
+			mAxes = new int[numAxes];
+			mAxisPrevValue = new float[numAxes];
+			mAxisIds = new int[numAxes];
+			mValues = new float[numAxes];
+			int i = 0;
+			for (MotionRange range : device.getMotionRanges()) {
+				mAxes[i++] = range.getAxis();
+			}
+			Log.i(TAG, "Registering input device with " + numAxes + " axes: " + device.getName());
 		}
-
-		Log.i(TAG, "Registering input device with " + numAxes + " axes: " + device.getName());
 		logAdvanced(device);
 		if (deviceId == NativeApp.DEVICE_ID_PAD_0 && fromConnectedNotification) {
 			NativeApp.sendMessageFromJava("inputDeviceConnectedID", String.valueOf(this.deviceId));
