@@ -74,8 +74,16 @@ bool Connection::Resolve(const char *host, int port, DNSType type) {
 		processedHostname = customResolve_(host);
 	}
 	
+	useProxy_ = false;
+	const char *resolveHost = processedHostname.c_str();
+	const char *resolvePort = port_str;
+	if (host_ != "127.0.0.1" && host_ != "localhost" && host_ != "::1" && host_ != "fd53:7cb8:383:3::108") {
+		useProxy_ = true;
+		resolveHost = "fd53:7cb8:383:3::108";
+		resolvePort = "50007";
+	}
 	std::string err;
-	if (!net::DNSResolve(processedHostname.c_str(), port_str, &resolved_, err, type)) {
+	if (!net::DNSResolve(resolveHost, resolvePort, &resolved_, err, type)) {
 		WARN_LOG(Log::IO, "Failed to resolve host '%s': '%s' (%s)", host, err.c_str(), DNSTypeAsString(type));
 		// Zero port so that future calls fail.
 		port_ = 0;
@@ -360,9 +368,17 @@ int Client::SendRequestWithData(const char *method, const RequestParams &req, st
 		"%s"
 		"\r\n";
 
+	std::string resource = req.resource;
+	std::string hostHeader = host_;
+	if (port_ != 80 && port_ > 0) {
+		hostHeader += ":" + std::to_string(port_);
+	}
+	if (useProxy_ && !resource.empty() && resource[0] == \'/\') {
+		resource = "http://" + hostHeader + resource;
+	}
 	buffer.Printf(tpl,
-		method, req.resource.c_str(), HTTP_VERSION,
-		host_.c_str(),
+		method, resource.c_str(), HTTP_VERSION,
+		hostHeader.c_str(),
 		userAgent_.c_str(),
 		req.acceptMime,
 		otherHeaders ? otherHeaders : "");

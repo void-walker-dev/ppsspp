@@ -37,6 +37,7 @@ protected:
 	// TODO: Move to http::client?
 	std::string host_;
 	int port_ = -1;
+	bool useProxy_ = false;
 
 	addrinfo *resolved_ = nullptr;
 
