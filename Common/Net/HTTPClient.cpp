@@ -373,7 +373,7 @@ int Client::SendRequestWithData(const char *method, const RequestParams &req, st
 	if (port_ != 80 && port_ > 0) {
 		hostHeader += ":" + std::to_string(port_);
 	}
-	if (useProxy_ && !resource.empty() && resource[0] == \'/\') {
+	if (useProxy_ && !resource.empty() && resource[0] == '/') {
 		resource = "http://" + hostHeader + resource;
 	}
 	buffer.Printf(tpl,
